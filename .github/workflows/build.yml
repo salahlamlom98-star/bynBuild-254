@@ -1,0 +1,68 @@
+name: Build APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.5'
+          channel: 'stable'
+          cache: true
+
+      - name: Generate Android platform files
+        run: |
+          flutter create --platforms=android .
+          rm -rf test
+
+      - name: Configure Android manifest and permissions
+        run: |
+          python3 - <<'EOF'
+          from pathlib import Path
+
+          manifest_path = Path("android/app/src/main/AndroidManifest.xml")
+          content = manifest_path.read_text(encoding="utf-8")
+
+          if "android.permission.INTERNET" not in content:
+              content = content.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
+                  1,
+              )
+
+          content = content.replace('android:label="beytak_ashal"', 'android:label="بيتك أسهل"')
+          manifest_path.write_text(content, encoding="utf-8")
+
+          gradle_path = Path("android/app/build.gradle")
+          if gradle_path.exists():
+              g = gradle_path.read_text(encoding="utf-8")
+              g = g.replace("compileSdk = flutter.compileSdkVersion", "compileSdk = 35")
+              g = g.replace("targetSdk = flutter.targetSdkVersion", "targetSdk = 35")
+              gradle_path.write_text(g, encoding="utf-8")
+          EOF
+
+      - name: Install dependencies and build APK
+        run: |
+          flutter pub get
+          flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: beytak-ashal-release-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
